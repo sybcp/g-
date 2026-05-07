@@ -1,0 +1,102 @@
+
+name: Build i桂航 APK
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:  # 允许手动触发
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Set up Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: '20'
+        cache: 'npm'
+
+    - name: Set up Java 17
+      uses: actions/setup-java@v4
+      with:
+        java-version: '17'
+        distribution: 'temurin'
+
+    - name: Install npm dependencies
+      run: npm ci
+
+    - name: Build web resources
+      run: npm run build
+
+    - name: Sync to Android project
+      run: npx cap sync android
+
+    - name: Make gradlew executable
+      run: chmod +x android/gradlew
+
+    - name: Build Debug APK
+      working-directory: ./android
+      run: ./gradlew assembleDebug
+
+    - name: Get APK version info
+      id: apk-info
+      run: |
+        APK_PATH="android/app/build/outputs/apk/debug/app-debug.apk"
+        APK_SIZE=$(du -h $APK_PATH | cut -f1)
+        echo "apk_size=$APK_SIZE" &gt;&gt; $GITHUB_OUTPUT
+        echo "apk_path=$APK_PATH" &gt;&gt; $GITHUB_OUTPUT
+        echo "build_date=$(date +'%Y%m%d-%H%M%S')" &gt;&gt; $GITHUB_OUTPUT
+
+    - name: Upload APK artifact
+      uses: actions/upload-artifact@v4
+      with:
+        name: i桂航-debug-${{ steps.apk-info.outputs.build_date }}
+        path: android/app/build/outputs/apk/debug/app-debug.apk
+
+    - name: Generate release notes
+      run: |
+        cat &gt; release-notes.txt &lt;&lt; 'EOF'
+        # i桂航 - Android APK Build
+        
+        📱 应用名称：i桂航
+        📦 构建类型：Debug
+        📅 构建时间：${{ steps.apk-info.outputs.build_date }}
+        📊 APK大小：${{ steps.apk-info.outputs.apk_size }}
+        
+        ## ✨ 功能特性
+        
+        - 🔐 三种登录方式（微信、短信、通行密钥）
+        - 🏠 完整的首页功能
+        - 📚 32个校园服务应用
+        - 📱 课程安排查询
+        - 🎓 成绩查询功能
+        - 💰 校园一卡通
+        - 👤 个人中心
+        - ✨ 精美的UI和流畅的动画
+        
+        ## 📱 安装方式
+        
+        1. 下载下方的 APK 文件
+        2. 传输到 Android 手机
+        3. 在手机上直接安装
+        
+        ---
+        EOF
+
+    - name: Create Release (optional)
+      if: github.event_name == 'push' &amp;&amp; (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
+      uses: softprops/action-gh-release@v1
+      with:
+        files: android/app/build/outputs/apk/debug/app-debug.apk
+        body_path: release-notes.txt
+        tag_name: build-${{ steps.apk-info.outputs.build_date }}
+        name: i桂航 APK Build ${{ steps.apk-info.outputs.build_date }}
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
